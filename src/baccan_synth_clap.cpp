@@ -220,6 +220,38 @@ clap_process_status plugin_process(
                 dst.key           = static_cast<std::uint8_t>(nev->key);
                 dst.sample_offset = hdr->time;
                 dst.velocity      = static_cast<float>(nev->velocity);
+            } else if (hdr->type == CLAP_EVENT_MIDI && note_count < self->note_buf.size()) {
+                // Pitch bend (0xE0) and controllers (0xB0: mod wheel, sustain pedal) from the host.
+                const auto* mev = reinterpret_cast<const clap_event_midi_t*>(hdr);
+                const std::uint8_t status = mev->data[0] & 0xF0U;
+                if (status == 0xE0U || status == 0xB0U) {
+                    auto& dst         = self->note_buf[note_count++];
+                    dst               = {};
+                    dst.channel       = static_cast<std::uint8_t>(mev->data[0] & 0x0FU);
+                    dst.sample_offset = hdr->time;
+                    if (status == 0xE0U) {
+                        const int raw = (mev->data[1] & 0x7F) | ((mev->data[2] & 0x7F) << 7);
+                        dst.type      = baccan::audio::NoteEventType::PitchBend;
+                        dst.velocity  = (static_cast<float>(raw) - 8192.0F) / 8192.0F;
+                    } else {
+                        dst.type     = baccan::audio::NoteEventType::ControlChange;
+                        dst.key      = mev->data[1] & 0x7F;
+                        dst.velocity = static_cast<float>(mev->data[2] & 0x7F) / 127.0F;
+                    }
+                }
+            } else if (hdr->type == CLAP_EVENT_NOTE_EXPRESSION &&
+                       note_count < self->note_buf.size()) {
+                // Per-note tuning in semitones (glide notes).
+                const auto* xev = reinterpret_cast<const clap_event_note_expression_t*>(hdr);
+                if (xev->expression_id == CLAP_NOTE_EXPRESSION_TUNING && xev->key >= 0) {
+                    auto& dst         = self->note_buf[note_count++];
+                    dst               = {};
+                    dst.type          = baccan::audio::NoteEventType::NoteTuning;
+                    dst.channel       = static_cast<std::uint8_t>(xev->channel < 0 ? 0 : xev->channel);
+                    dst.key           = static_cast<std::uint8_t>(xev->key);
+                    dst.sample_offset = hdr->time;
+                    dst.velocity      = static_cast<float>(xev->value);
+                }
             } else if (hdr->type == CLAP_EVENT_PARAM_VALUE) {
                 const auto* pev = reinterpret_cast<const clap_event_param_value_t*>(hdr);
                 self->dsp.set_param_normalized(pev->param_id, static_cast<float>(pev->value));
