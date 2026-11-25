@@ -221,10 +221,10 @@ clap_process_status plugin_process(
                 dst.sample_offset = hdr->time;
                 dst.velocity      = static_cast<float>(nev->velocity);
             } else if (hdr->type == CLAP_EVENT_MIDI && note_count < self->note_buf.size()) {
-                // Pitch bend (0xE0) and controllers (0xB0: mod wheel, sustain pedal) from the host.
+                // Pitch bend (0xE0), controllers (0xB0: mod wheel, sustain pedal) and channel pressure (0xD0).
                 const auto* mev = reinterpret_cast<const clap_event_midi_t*>(hdr);
                 const std::uint8_t status = mev->data[0] & 0xF0U;
-                if (status == 0xE0U || status == 0xB0U) {
+                if (status == 0xE0U || status == 0xB0U || status == 0xD0U) {
                     auto& dst         = self->note_buf[note_count++];
                     dst               = {};
                     dst.channel       = static_cast<std::uint8_t>(mev->data[0] & 0x0FU);
@@ -233,6 +233,9 @@ clap_process_status plugin_process(
                         const int raw = (mev->data[1] & 0x7F) | ((mev->data[2] & 0x7F) << 7);
                         dst.type      = baccan::audio::NoteEventType::PitchBend;
                         dst.velocity  = (static_cast<float>(raw) - 8192.0F) / 8192.0F;
+                    } else if (status == 0xD0U) {
+                        dst.type     = baccan::audio::NoteEventType::ChannelPressure;
+                        dst.velocity = static_cast<float>(mev->data[1] & 0x7F) / 127.0F;
                     } else {
                         dst.type     = baccan::audio::NoteEventType::ControlChange;
                         dst.key      = mev->data[1] & 0x7F;
