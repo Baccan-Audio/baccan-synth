@@ -119,8 +119,9 @@ private:
 /// `right` (`right` may equal `left`: mono sources are filtered once).
 inline void sinc_read(const SincBank& bank, double frac, const float* left, const float* right,
                       float& out_l, float& out_r) noexcept {
-    const double scaled = frac * kKernelPhases;
-    const int phase = std::min(static_cast<int>(scaled), kKernelPhases - 1);
+    const double safe_frac = std::isfinite(frac) ? std::clamp(frac, 0.0, 1.0 - 1e-12) : 0.0;
+    const double scaled = safe_frac * kKernelPhases;
+    const int phase = std::clamp(static_cast<int>(scaled), 0, kKernelPhases - 1);
     const auto blend = static_cast<float>(scaled - phase);
     const float* c0 = bank.row(phase);
     const float* c1 = bank.row(phase + 1);

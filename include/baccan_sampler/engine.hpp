@@ -276,16 +276,17 @@ public:
     }
 
     void pitch_bend(std::uint8_t channel, float value) noexcept {
-        bend_[channel & 0x0FU] = std::clamp(value, -1.0F, 1.0F);
+        bend_[channel & 0x0FU] = std::isfinite(value) ? std::clamp(value, -1.0F, 1.0F) : 0.0F;
     }
 
     /// MIDI controllers: 1 mod wheel (adds vibrato), 64 sustain pedal, 120 / 123 all notes off.
     void controller(std::uint8_t channel, std::uint8_t number, float value) noexcept {
         const std::uint8_t ch = channel & 0x0FU;
+        const float safe = std::isfinite(value) ? value : 0.0F;
         if (number == 1) {
-            mod_[ch] = std::clamp(value, 0.0F, 1.0F);
+            mod_[ch] = std::clamp(safe, 0.0F, 1.0F);
         } else if (number == 64) {
-            const bool down = value >= 0.5F;
+            const bool down = safe >= 0.5F;
             if (pedal_[ch] && !down) {
                 for (Voice& v : voices_) {
                     if (v.active && v.channel == ch && v.pedal_held && !v.key_down) {
@@ -301,14 +302,15 @@ public:
     }
 
     void channel_pressure(std::uint8_t channel, float value) noexcept {
-        pressure_[channel & 0x0FU] = std::clamp(value, 0.0F, 1.0F);
+        pressure_[channel & 0x0FU] = std::isfinite(value) ? std::clamp(value, 0.0F, 1.0F) : 0.0F;
     }
 
     /// Per-note tuning (glide notes, D-015) of the voices playing `key`.
     void note_tuning(std::uint8_t channel, std::uint8_t key, float semitones) noexcept {
+        const float safe = std::isfinite(semitones) ? std::clamp(semitones, -48.0F, 48.0F) : 0.0F;
         for (Voice& v : voices_) {
             if (v.active && v.channel == (channel & 0x0FU) && v.key == key) {
-                v.tuning = std::clamp(semitones, -48.0F, 48.0F);
+                v.tuning = safe;
             }
         }
     }
@@ -922,8 +924,9 @@ private:
                                  static_cast<double>(z.tune_cents + s.fine_cents) * 0.01 +
                                  s.transpose + bend_[ch] * s.bend_range + v.tuning + v.glide + vibrato +
                                  moved(ModDest::Pitch) * 48.0F;
-        const double ratio = std::clamp(std::exp2(semitones / 12.0) * z.sample_rate / sample_rate_,
-                                        1.0 / 1024.0, kMaxRatio);
+        const double raw_ratio = std::exp2(semitones / 12.0) * z.sample_rate / sample_rate_;
+        const double ratio =
+            std::isfinite(raw_ratio) ? std::clamp(raw_ratio, 1.0 / 1024.0, kMaxRatio) : 1.0;
         const SincBank& bank = tables_->bank_for(ratio);
         if (v.glide != 0.0F) {
             const float travel = v.glide_step * static_cast<float>(frames);
@@ -1090,6 +1093,12 @@ private:
         const float v2 = ic2 + a[1] * ic1 + a[2] * v3;
         ic1 = 2.0F * v1 - ic1;
         ic2 = 2.0F * v2 - ic2;
+        if (!std::isfinite(ic1) || std::fabs(ic1) < 1e-20F) {
+            ic1 = 0.0F;
+        }
+        if (!std::isfinite(ic2) || std::fabs(ic2) < 1e-20F) {
+            ic2 = 0.0F;
+        }
         switch (type) {
         case FilterType::HighPass12:
             return in - k * v1 - v2;
@@ -1132,6 +1141,11 @@ private:
     }
 
     void adopt_pending() noexcept {
+        const std::size_t head = retired_head_.load(std::memory_order_relaxed);
+        const std::size_t tail = retired_tail_.load(std::memory_order_acquire);
+        if (kRetiredCapacity - (head - tail) < 2U) {
+            return; // wait until the owner drains so retire() cannot overflow
+        }
         Program* next = pending_.exchange(nullptr, std::memory_order_acq_rel);
         if (next == nullptr) {
             return;
