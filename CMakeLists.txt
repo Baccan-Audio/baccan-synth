@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
 
 project(baccan-synth
-    VERSION 0.1.5
+    VERSION 0.1.0
     DESCRIPTION "Baccan Multi-Wave 16-Voice Polysynth (First-Party Baccan Audio Plugin)"
     HOMEPAGE_URL "https://github.com/baccan-audio/baccan-synth"
     LANGUAGES CXX)

@@ -36,7 +36,7 @@ constexpr clap_plugin_descriptor_t kDescriptor = {
     .url          = "https://github.com/baccan-audio/baccan-synth",
     .manual_url   = "",
     .support_url  = "",
-    .version      = "0.1.5",
+    .version      = "0.1.0",
     .description  = "16-voice Dual-Oscillator Multi-Wave Unison Polysynth",
     .features     = kFeatures,
 };
